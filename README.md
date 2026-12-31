@@ -29,8 +29,8 @@ Pushing a 3-segment semver tag (`vX.Y.Z`, e.g. `v0.1.0`) triggers [.github/workf
 | Component | Target Architecture | Artifact |
 | :--- | :--- | :--- |
 | Relay Server (Go) | Linux `x86_64` (`amd64`) | `pc-relay-server-linux-amd64.tar.gz` |
-| Windows Client (Rust) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64.zip` |
-| macOS Client (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.zip` |
+| Windows Client (Rust) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64-setup.exe`, `PCRelayWindows-win-x64.zip` |
+| macOS Client (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.dmg`, `PCRelayMac-macos-arm64.zip` |
 | Android Client (Kotlin) | Android `arm64-v8a` | `pc-relay-android-arm64.apk` |
 
 Required GitHub Actions Secrets for Android Release signing: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
@@ -59,12 +59,15 @@ Put an HTTPS reverse proxy (Nginx / Caddy / Cloudflare Tunnel) in front in produ
 
 ### 2. Run macOS Menu Bar Client (arm64)
 
-Build the signed `.app` bundle (recommended so macOS `UNUserNotificationCenter`, custom `AppIcon`, and Bluetooth permissions work cleanly):
+Build the signed `.app` bundle (recommended so macOS `UNUserNotificationCenter`, custom `AppIcon`, and Bluetooth permissions work cleanly), or package a drag-to-Applications `.dmg`:
 
 ```bash
 cd macos
 ./scripts/build_app.sh
 open build/PCRelayMac.app
+
+# Optional: build drag-to-Applications DMG (outputs build/PCRelayMac-macos-arm64.dmg)
+./scripts/build_dmg.sh
 ```
 
 > During local development, `swift run` also works and falls back to `osascript` for notifications when launched outside a `.app` bundle.
@@ -77,12 +80,15 @@ On first launch, a random `channel` and 32-byte AES-256 key are generated in `~/
 
 ### 3. Run Windows Tray Client (x86_64)
 
-Download `PCRelayWindows-win-x64.zip` from Releases (zero runtime dependencies, single native `.exe`), or build from source on Windows 10/11 with Rust MSVC toolchain:
+Download `PCRelayWindows-win-x64-setup.exe` (per-user installer into `%LOCALAPPDATA%\Programs\PCRelay`, no UAC required, optional autostart) or `PCRelayWindows-win-x64.zip` (portable single native `.exe`, zero runtime dependencies) from Releases, or build from source on Windows 10/11 with Rust MSVC toolchain:
 
 ```powershell
 cd windows
 cargo build --release
 .\target\release\PCRelayWindows.exe
+
+# Optional: build Inno Setup installer locally (requires Inno Setup 6)
+.\scripts\build_setup.ps1
 ```
 
 - Configuration is stored at `%APPDATA%\PCRelay\config.json`.

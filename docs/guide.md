@@ -37,7 +37,7 @@
 
 ### 环境要求
 - 系统要求：**Windows 10 2004（Build 19041）及以上 / Windows 11**（依赖 WinRT `GattServiceProvider`）。
-- 直接下载 GitHub Release 的 `PCRelayWindows-win-x64.zip` 为原生 Rust 单文件 `.exe`（使用系统 WinHTTP 与 CNG，**无需任何运行时**）。
+- 直接下载 GitHub Release 的 `PCRelayWindows-win-x64-setup.exe`（默认安装到 `%LOCALAPPDATA%\Programs\PCRelay`，免管理员权限，支持勾选开机自启）或 `PCRelayWindows-win-x64.zip`（原生 Rust 单文件 `.exe`，使用系统 WinHTTP 与 CNG，**无需任何运行时**）。
 - 从源码编译运行需安装 **Rust MSVC 工具链**（`cargo build --release`）。
 
 ### 常见问题

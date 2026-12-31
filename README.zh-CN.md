@@ -29,8 +29,8 @@ pc-relay/
 | 组件 | 目标架构 | 产物 |
 | :--- | :--- | :--- |
 | Relay 服务端 (Go) | Linux `x86_64` (`amd64`) | `pc-relay-server-linux-amd64.tar.gz` |
-| Windows 客户端 (Rust) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64.zip` |
-| macOS 客户端 (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.zip` |
+| Windows 客户端 (Rust) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64-setup.exe`、`PCRelayWindows-win-x64.zip` |
+| macOS 客户端 (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.dmg`、`PCRelayMac-macos-arm64.zip` |
 | Android 客户端 (Kotlin) | Android `arm64-v8a` | `pc-relay-android-arm64.apk` |
 
 Android 正式发布构建需在仓库 Actions Secrets 中配置：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。
@@ -59,12 +59,15 @@ PC_RELAY_ADDR=:8080 PC_RELAY_AUTH_TOKEN="your-strong-secret" ./pc-relay
 
 ### 2. 运行 macOS 菜单栏客户端（arm64）
 
-直接打包 `.app`（推荐，可正常触发 `UNUserNotificationCenter` 系统通知、应用图标与蓝牙权限弹窗）：
+直接打包 `.app`（推荐，可正常触发 `UNUserNotificationCenter` 系统通知、应用图标与蓝牙权限弹窗），或打包带「拖入应用程序」指引界面的 `.dmg` 镜像：
 
 ```bash
 cd macos
 ./scripts/build_app.sh
 open build/PCRelayMac.app
+
+# 可选：生成拖拽安装 DMG（输出 build/PCRelayMac-macos-arm64.dmg）
+./scripts/build_dmg.sh
 ```
 
 > 若仅开发调试，也可运行 `swift run`（未打包 `.app` 时会自动回退到 `osascript` 弹通知）。
@@ -77,12 +80,15 @@ open build/PCRelayMac.app
 
 ### 3. 运行 Windows 托盘客户端（x86_64）
 
-直接下载 GitHub Release 中的 `PCRelayWindows-win-x64.zip`（原生单文件 `.exe`，零运行时依赖），或在 Windows 10/11 安装 Rust MSVC 工具链后从源码编译：
+直接下载 GitHub Release 中的 `PCRelayWindows-win-x64-setup.exe`（安装版，默认装到 `%LOCALAPPDATA%\Programs\PCRelay`，免管理员权限，支持勾选开机自启）或 `PCRelayWindows-win-x64.zip`（原生单文件免安装版，零运行时依赖），也可以在 Windows 10/11 安装 Rust MSVC 工具链后从源码编译：
 
 ```powershell
 cd windows
 cargo build --release
 .\target\release\PCRelayWindows.exe
+
+# 可选：本地打包 Inno Setup 安装程序（需安装 Inno Setup 6）
+.\scripts\build_setup.ps1
 ```
 
 - 配置文件保存于 `%APPDATA%\PCRelay\config.json`。
