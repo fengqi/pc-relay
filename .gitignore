@@ -1,3 +1,6 @@
+# IDE
+.idea/
+
 # macOS / Swift
 macos/.build/
 macos/.swiftpm/
@@ -9,7 +12,6 @@ windows/target/
 
 # Android / Gradle
 android/.gradle/
-android/.idea/
 android/local.properties
 android/build/
 android/app/build/
