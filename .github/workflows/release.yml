@@ -56,10 +56,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: windows -> target
-
       - name: Build Windows x64 executable and installer (Rust + Inno Setup)
         working-directory: windows
         shell: pwsh
@@ -116,10 +112,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
-          cache-dependency-path: |
-            android/gradle/wrapper/gradle-wrapper.properties
-            android/**/*.gradle*
 
       - name: Decode Android release keystore
         env:
