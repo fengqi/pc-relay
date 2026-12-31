@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -40,10 +42,16 @@ data class DiscoveredBleDevice(
 @SuppressLint("MissingPermission")
 class BleTransportManager(private val context: Context) {
 
+    companion object {
+        private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
+    }
+
     private class PeerSession(
         val device: BoundBleDevice,
         var gatt: BluetoothGatt? = null,
         @Volatile var writeChar: BluetoothGattCharacteristic? = null,
+        @Volatile var ready: Boolean = false,
+        @Volatile var refreshedOnce: Boolean = false,
         @Volatile var connected: Boolean = false,
         @Volatile var mtu: Int = 23,
         val writeMutex: Mutex = Mutex(),
@@ -54,6 +62,9 @@ class BleTransportManager(private val context: Context) {
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
     private val sessions = ConcurrentHashMap<String, PeerSession>()
     private val seqCounter = AtomicInteger(0)
+
+    @Volatile
+    var onPeerReady: (() -> Unit)? = null
 
     private val _statusSummary = MutableStateFlow("未绑定蓝牙设备")
     val statusSummary: StateFlow<String> = _statusSummary
@@ -69,7 +80,7 @@ class BleTransportManager(private val context: Context) {
         }
     }
 
-    fun isAnyConnected(): Boolean = sessions.values.any { it.connected && it.writeChar != null }
+    fun isAnyConnected(): Boolean = sessions.values.any { it.connected && it.ready && it.writeChar != null }
 
     /**
      * Synchronizes persistent autoConnect GATT sessions with the saved bound device list.
@@ -177,7 +188,7 @@ class BleTransportManager(private val context: Context) {
      * Returns the number of peers that acknowledged the full transfer.
      */
     suspend fun sendEnvelope(envelope: ByteArray): Int {
-        val readyPeers = sessions.values.filter { it.connected && it.writeChar != null && it.gatt != null }
+        val readyPeers = sessions.values.filter { it.connected && it.ready && it.writeChar != null && it.gatt != null }
         if (readyPeers.isEmpty()) return 0
 
         var successCount = 0
@@ -261,6 +272,7 @@ class BleTransportManager(private val context: Context) {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     session.connected = true
+                    session.ready = false
                     session.mtu = 23
                     refreshStatusSummary()
                     if (!gatt.requestMtu(517)) {
@@ -268,6 +280,7 @@ class BleTransportManager(private val context: Context) {
                     }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     session.connected = false
+                    session.ready = false
                     session.writeChar = null
                     session.pendingWrite?.complete(false)
                     refreshStatusSummary()
@@ -284,13 +297,51 @@ class BleTransportManager(private val context: Context) {
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-                if (status == BluetoothGatt.GATT_SUCCESS) {
-                    val service = gatt.getService(ProtocolConstants.BLE_SERVICE_UUID)
-                    session.writeChar = service?.getCharacteristic(ProtocolConstants.BLE_WRITE_CHAR_UUID)
-                } else {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
                     session.writeChar = null
+                    session.ready = false
+                    refreshStatusSummary()
+                    return
                 }
+                val service = gatt.getService(ProtocolConstants.BLE_SERVICE_UUID)
+                session.writeChar = service?.getCharacteristic(ProtocolConstants.BLE_WRITE_CHAR_UUID)
+                val statusChar = service?.getCharacteristic(ProtocolConstants.BLE_STATUS_CHAR_UUID)
+
+                // Subscribe to the Notify characteristic so macOS bluetoothd keeps the BLE link alive
+                // and desktop clients can track live connected phone count.
+                if (session.writeChar != null && statusChar != null) {
+                    if (statusChar.getDescriptor(CCCD_UUID) == null && !session.refreshedOnce) {
+                        // Clear stale Android GATT cache when desktop upgrades 7C5A0003 to include Notify/CCCD.
+                        session.refreshedOnce = true
+                        if (refreshGattCache(gatt) && gatt.discoverServices()) {
+                            return
+                        }
+                    }
+                    if (subscribeStatusCharacteristic(gatt, statusChar)) {
+                        refreshStatusSummary()
+                        return
+                    }
+                }
+
+                session.ready = session.writeChar != null
                 refreshStatusSummary()
+                if (session.ready) {
+                    onPeerReady?.invoke()
+                }
+            }
+
+            override fun onDescriptorWrite(
+                gatt: BluetoothGatt,
+                descriptor: BluetoothGattDescriptor,
+                status: Int,
+            ) {
+                if (descriptor.uuid == CCCD_UUID) {
+                    session.ready = session.writeChar != null
+                    refreshStatusSummary()
+                    if (session.ready) {
+                        onPeerReady?.invoke()
+                    }
+                }
             }
 
             override fun onCharacteristicWrite(
@@ -303,12 +354,37 @@ class BleTransportManager(private val context: Context) {
         }
     }
 
+    private fun refreshGattCache(gatt: BluetoothGatt): Boolean {
+        return runCatching {
+            val method = gatt.javaClass.getMethod("refresh")
+            (method.invoke(gatt) as? Boolean) == true
+        }.getOrDefault(false)
+    }
+
+    private fun subscribeStatusCharacteristic(
+        gatt: BluetoothGatt,
+        statusChar: BluetoothGattCharacteristic?,
+    ): Boolean {
+        if (statusChar == null) return false
+        val cccd = statusChar.getDescriptor(CCCD_UUID) ?: return false
+        gatt.setCharacteristicNotification(statusChar, true)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                gatt.writeDescriptor(cccd)
+            }
+        }
+    }
+
     private fun refreshStatusSummary() {
         if (sessions.isEmpty()) {
             _statusSummary.value = "未绑定蓝牙设备"
             return
         }
-        val ready = sessions.values.filter { it.connected && it.writeChar != null }
+        val ready = sessions.values.filter { it.connected && it.ready && it.writeChar != null }
         if (ready.isNotEmpty()) {
             val desc = ready.joinToString(", ") { "${it.device.name} (MTU ${it.mtu})" }
             _statusSummary.value = "已连接: $desc"

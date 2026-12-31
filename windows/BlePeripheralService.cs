@@ -13,6 +13,8 @@ internal sealed class BlePeripheralService : IDisposable
 
     private GattServiceProvider? _provider;
     private GattLocalCharacteristic? _writeChar;
+    private GattLocalCharacteristic? _statusChar;
+    private string _deviceName = "";
     private bool _running;
 
     public BlePeripheralService(Action<byte[]> onEnvelope, Action<string> onStatusChange)
@@ -24,6 +26,7 @@ internal sealed class BlePeripheralService : IDisposable
     public async Task StartAsync(string deviceName)
     {
         Stop();
+        _deviceName = deviceName;
 
         try
         {
@@ -66,18 +69,21 @@ internal sealed class BlePeripheralService : IDisposable
             _writeChar = writeResult.Characteristic;
             _writeChar.WriteRequested += OnWriteRequested;
 
-            var statusWriter = new DataWriter();
-            statusWriter.WriteBytes(Encoding.UTF8.GetBytes(deviceName));
             var statusParams = new GattLocalCharacteristicParameters
             {
-                CharacteristicProperties = GattCharacteristicProperties.Read,
-                ReadProtectionLevel = GattProtectionLevel.Plain,
-                StaticValue = statusWriter.DetachBuffer()
+                CharacteristicProperties = GattCharacteristicProperties.Read | GattCharacteristicProperties.Notify,
+                ReadProtectionLevel = GattProtectionLevel.Plain
             };
-            await _provider.Service.CreateCharacteristicAsync(
+            var statusResult = await _provider.Service.CreateCharacteristicAsync(
                 ProtocolConstants.BleStatusCharUuid,
                 statusParams
             );
+            if (statusResult.Error == BluetoothError.Success && statusResult.Characteristic != null)
+            {
+                _statusChar = statusResult.Characteristic;
+                _statusChar.ReadRequested += OnStatusReadRequested;
+                _statusChar.SubscribedClientsChanged += OnSubscribedClientsChanged;
+            }
 
             _provider.AdvertisementStatusChanged += OnAdvertisementStatusChanged;
             _provider.StartAdvertising(new GattServiceProviderAdvertisingParameters
@@ -87,7 +93,7 @@ internal sealed class BlePeripheralService : IDisposable
             });
 
             _running = true;
-            _onStatusChange("广播中");
+            ReportOnlineStatus();
         }
         catch (Exception ex)
         {
@@ -102,6 +108,12 @@ internal sealed class BlePeripheralService : IDisposable
         {
             _writeChar.WriteRequested -= OnWriteRequested;
             _writeChar = null;
+        }
+        if (_statusChar != null)
+        {
+            _statusChar.ReadRequested -= OnStatusReadRequested;
+            _statusChar.SubscribedClientsChanged -= OnSubscribedClientsChanged;
+            _statusChar = null;
         }
         if (_provider != null)
         {
@@ -128,11 +140,57 @@ internal sealed class BlePeripheralService : IDisposable
         }
     }
 
+    private void ReportOnlineStatus()
+    {
+        var count = _statusChar?.SubscribedClients.Count ?? 0;
+        if (count > 0)
+        {
+            _onStatusChange($"已连接 ({count} 台手机)");
+        }
+        else if (_running)
+        {
+            _onStatusChange("广播中（未连接）");
+        }
+        else
+        {
+            _onStatusChange("已关闭");
+        }
+    }
+
+    private void OnSubscribedClientsChanged(GattLocalCharacteristic sender, object args)
+    {
+        ReportOnlineStatus();
+    }
+
+    private async void OnStatusReadRequested(GattLocalCharacteristic sender, GattReadRequestedEventArgs args)
+    {
+        using var deferral = args.GetDeferral();
+        try
+        {
+            var request = await args.GetRequestAsync();
+            if (request == null)
+            {
+                return;
+            }
+            var writer = new DataWriter();
+            writer.WriteBytes(Encoding.UTF8.GetBytes(_deviceName));
+            request.RespondWithValue(writer.DetachBuffer());
+        }
+        catch
+        {
+            // Ignore interrupted reads.
+        }
+    }
+
     private void OnAdvertisementStatusChanged(GattServiceProvider sender, GattServiceProviderAdvertisementStatusChangedEventArgs args)
     {
+        if (args.Status == GattServiceProviderAdvertisementStatus.Started)
+        {
+            ReportOnlineStatus();
+            return;
+        }
         var label = args.Status switch
         {
-            GattServiceProviderAdvertisementStatus.Started => "广播中",
             GattServiceProviderAdvertisementStatus.Aborted => $"广播中止 ({args.Error})",
             GattServiceProviderAdvertisementStatus.Stopped => "已停止",
             _ => args.Status.ToString()

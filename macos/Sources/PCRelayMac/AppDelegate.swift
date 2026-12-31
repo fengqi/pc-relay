@@ -107,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onStatusChange: { [weak self] status in
                 Task { @MainActor in
                     self?.bleStatusMenuItem.title = "BLE: \(status)"
-                    self?.bleActive = (status == "广播中")
+                    self?.bleActive = status.hasPrefix("已连接")
                     self?.updateStatusBarIcon()
                 }
             }

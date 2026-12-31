@@ -125,8 +125,9 @@ Authorization: Bearer <token>
 - **Service UUID**：`7C5A0001-9E4B-4F3A-B2D1-8E6F1A2B3C4D`
 - **Write Characteristic UUID**：`7C5A0002-9E4B-4F3A-B2D1-8E6F1A2B3C4D`
   - 属性：`Write` + `WriteWithoutResponse`（建议优先使用 `Write` 以获得链路层确认）。
-- **Status Characteristic UUID**：`7C5A0003-9E4B-4F3A-B2D1-8E6F1A2B3C4D`
-  - 属性：`Read`（返回桌面端名称 UTF-8，用于手机端配对时识别设备）。
+- **Status / Keepalive Characteristic UUID**：`7C5A0003-9E4B-4F3A-B2D1-8E6F1A2B3C4D`
+  - 属性：`Read` + `Notify`（含标准 CCCD `00002902-0000-1000-8000-00805F9B34FB`）。
+  - 作用：`Read` 返回桌面端名称 UTF-8；Android 连接并发现服务后应立即订阅 `Notify`（写入 CCCD `ENABLE_NOTIFICATION_VALUE`），用于维持 BLE 长连接不被 macOS `bluetoothd` 空闲断开，并让桌面端实时感知已连接的手机数量。
 
 ### 分包帧格式（写入 `7C5A0002`）
 单次 BLE ATT 写入受限于 `MTU - 3`（默认 20 字节，协商后通常 182–514 字节）。每个分包前附加 4 字节帧头：
