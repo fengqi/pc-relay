@@ -15,7 +15,16 @@ final class DesktopNotifier: NSObject, UNUserNotificationCenterDelegate, @unchec
     }
 
     func present(appName: String, title: String, body: String, source: String) {
-        let displayTitle = appName.isEmpty ? title : "\(appName) · \(title)"
+        let trimmedApp = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle: String
+        if trimmedApp.isEmpty {
+            displayTitle = trimmedTitle
+        } else if trimmedTitle.isEmpty || trimmedTitle.caseInsensitiveCompare(trimmedApp) == .orderedSame {
+            displayTitle = trimmedApp
+        } else {
+            displayTitle = "\(trimmedApp) · \(trimmedTitle)"
+        }
         let displayBody = body.isEmpty ? "(空通知)" : body
 
         if hasBundleIdentifier {

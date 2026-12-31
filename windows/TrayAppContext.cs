@@ -114,7 +114,21 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private void ShowToast(string appName, string title, string text, string source)
     {
-        var header = string.IsNullOrWhiteSpace(appName) ? title : $"{appName} · {title}";
+        var trimmedApp = appName.Trim();
+        var trimmedTitle = title.Trim();
+        string header;
+        if (string.IsNullOrEmpty(trimmedApp))
+        {
+            header = trimmedTitle;
+        }
+        else if (string.IsNullOrEmpty(trimmedTitle) || string.Equals(trimmedApp, trimmedTitle, StringComparison.OrdinalIgnoreCase))
+        {
+            header = trimmedApp;
+        }
+        else
+        {
+            header = $"{trimmedApp} · {trimmedTitle}";
+        }
         var tipTitle = $"{header} [{source}]";
         if (tipTitle.Length > 63)
         {
