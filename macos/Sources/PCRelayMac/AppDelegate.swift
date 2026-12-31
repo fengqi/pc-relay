@@ -225,7 +225,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let scale = max(1, floor(size / max(output.extent.width, 1)))
         let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let context = CIContext()
+        // Render tiny QR codes on CPU to avoid initializing a resident Metal GPU context.
+        let context = CIContext(options: [.useSoftwareRenderer: true])
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
         return NSImage(cgImage: cgImage, size: NSSize(width: size, height: size))
     }

@@ -64,7 +64,11 @@ final class RelayClient: @unchecked Sendable {
     }
 
     private func runLoop(config: AppConfig) async {
-        let sessionConfig = URLSessionConfiguration.default
+        let sessionConfig = URLSessionConfiguration.ephemeral
+        sessionConfig.urlCache = nil
+        sessionConfig.requestCachePolicy = .reloadIgnoringLocalCacheData
+        sessionConfig.httpCookieStorage = nil
+        sessionConfig.httpShouldSetCookies = false
         sessionConfig.timeoutIntervalForRequest = 60
         sessionConfig.timeoutIntervalForResource = .greatestFiniteMagnitude
         let session = URLSession(configuration: sessionConfig)
