@@ -16,7 +16,7 @@ pc-relay/
 ├── docs/                # 通信协议规范（protocol.md）与使用排障手册（guide.md）
 ├── relay/               # Go 中转服务端（纯标准库，零外部依赖）
 ├── macos/               # macOS Swift 菜单栏客户端（CoreBluetooth + URLSession SSE + UserNotifications）
-├── windows/             # Windows C# 托盘客户端（WinForms + WinRT GattServiceProvider + HttpClient SSE）
+├── windows/             # Windows Rust 托盘客户端（Win32 + WinRT GattServiceProvider + WinHTTP SSE + CNG）
 └── android/             # Android Kotlin 客户端（NotificationListenerService + BLE Central + Relay POST + 扫码配对）
 ```
 
@@ -29,7 +29,7 @@ pc-relay/
 | 组件 | 目标架构 | 产物 |
 | :--- | :--- | :--- |
 | Relay 服务端 (Go) | Linux `x86_64` (`amd64`) | `pc-relay-server-linux-amd64.tar.gz` |
-| Windows 客户端 (C#) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64.zip` |
+| Windows 客户端 (Rust) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64.zip` |
 | macOS 客户端 (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.zip` |
 | Android 客户端 (Kotlin) | Android `arm64-v8a` | `pc-relay-android-arm64.apk` |
 
@@ -77,18 +77,12 @@ open build/PCRelayMac.app
 
 ### 3. 运行 Windows 托盘客户端（x86_64）
 
-在 Windows 10/11（已安装 .NET 8+ SDK）下执行：
+直接下载 GitHub Release 中的 `PCRelayWindows-win-x64.zip`（原生单文件 `.exe`，零运行时依赖），或在 Windows 10/11 安装 Rust MSVC 工具链后从源码编译：
 
 ```powershell
 cd windows
-dotnet run
-```
-
-或发布单文件可执行程序：
-
-```powershell
-cd windows
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+cargo build --release
+.\target\release\PCRelayWindows.exe
 ```
 
 - 配置文件保存于 `%APPDATA%\PCRelay\config.json`。

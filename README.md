@@ -16,7 +16,7 @@ pc-relay/
 ├── docs/                # Protocol spec (protocol.md) and usage/troubleshooting guide (guide.md)
 ├── relay/               # Go Relay server (standard library only, zero external dependencies)
 ├── macos/               # macOS Swift menu bar app (CoreBluetooth + URLSession SSE + UserNotifications)
-├── windows/             # Windows C# tray app (WinForms + WinRT GattServiceProvider + HttpClient SSE)
+├── windows/             # Windows Rust tray app (Win32 + WinRT GattServiceProvider + WinHTTP SSE + CNG)
 └── android/             # Android Kotlin app (NotificationListenerService + BLE Central + Relay POST + QR scan)
 ```
 
@@ -29,7 +29,7 @@ Pushing a 3-segment semver tag (`vX.Y.Z`, e.g. `v0.1.0`) triggers [.github/workf
 | Component | Target Architecture | Artifact |
 | :--- | :--- | :--- |
 | Relay Server (Go) | Linux `x86_64` (`amd64`) | `pc-relay-server-linux-amd64.tar.gz` |
-| Windows Client (C#) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64.zip` |
+| Windows Client (Rust) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64.zip` |
 | macOS Client (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.zip` |
 | Android Client (Kotlin) | Android `arm64-v8a` | `pc-relay-android-arm64.apk` |
 
@@ -77,18 +77,12 @@ On first launch, a random `channel` and 32-byte AES-256 key are generated in `~/
 
 ### 3. Run Windows Tray Client (x86_64)
 
-On Windows 10/11 with .NET 8+ SDK:
+Download `PCRelayWindows-win-x64.zip` from Releases (zero runtime dependencies, single native `.exe`), or build from source on Windows 10/11 with Rust MSVC toolchain:
 
 ```powershell
 cd windows
-dotnet run
-```
-
-Or publish a single-file binary:
-
-```powershell
-cd windows
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+cargo build --release
+.\target\release\PCRelayWindows.exe
 ```
 
 - Configuration is stored at `%APPDATA%\PCRelay\config.json`.

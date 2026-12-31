@@ -4,10 +4,8 @@ macos/.swiftpm/
 macos/build/
 .DS_Store
 
-# Windows / .NET
-windows/bin/
-windows/obj/
-windows/.local/
+# Windows / Rust
+windows/target/
 
 # Android / Gradle
 android/.gradle/

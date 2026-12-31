@@ -37,12 +37,12 @@
 
 ### 环境要求
 - 系统要求：**Windows 10 2004（Build 19041）及以上 / Windows 11**（依赖 WinRT `GattServiceProvider`）。
-- 直接下载 GitHub Release 的 `PCRelayWindows-win-x64.zip` 为自包含单文件程序，**无需预装 .NET 运行时**。
-- 从源码运行 `dotnet run` 需安装 **.NET 8 SDK**（或更高版本并带 Windows 桌面目标包）。
+- 直接下载 GitHub Release 的 `PCRelayWindows-win-x64.zip` 为原生 Rust 单文件 `.exe`（使用系统 WinHTTP 与 CNG，**无需任何运行时**）。
+- 从源码编译运行需安装 **Rust MSVC 工具链**（`cargo build --release`）。
 
 ### 常见问题
 1. **启动后找不到图标**：Windows 10/11 默认会把新程序的托盘图标折叠到任务栏右下角 `^` 溢出菜单中，可手动拖到任务栏常驻。
-2. **手机显示推送成功，但电脑不弹横幅**：检查 Windows 是否开启了**专注助手 / 勿扰模式**；开启时 `ShowBalloonTip` 通知会被静默收进右下角通知中心，不会弹出横幅。
+2. **手机显示推送成功，但电脑不弹横幅**：检查 Windows 是否开启了**专注助手 / 勿扰模式**；开启时托盘通知横幅（`Shell_NotifyIconW`）会被静默收进右下角通知中心，不会弹出横幅。
 3. **托盘提示「当前蓝牙硬件不支持 BLE 外设模式」**：部分旧蓝牙网卡或驱动不支持 `BluetoothAdapter.IsPeripheralRoleSupported`（BLE Peripheral 角色）。此时关闭 Windows 端 BLE 开关、使用 Relay 通道即可。
 4. **电脑休眠唤醒后 BLE 断连不恢复**：打开「设备管理器 → 蓝牙 → 蓝牙适配器属性 → 电源管理」，取消勾选「允许计算机关闭此设备以节约电源」。
 
