@@ -42,6 +42,8 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$STAGE_DIR/.background" "$(dirname "$OUT_DMG")"
+# Prevent Spotlight (mds) from indexing the temporary mounted DMG volume and causing EBUSY on detach.
+touch "$STAGE_DIR/.metadata_never_index"
 ditto "$APP_PATH" "$STAGE_DIR/$APP_NAME"
 ln -s /Applications "$STAGE_DIR/Applications"
 
@@ -227,18 +229,40 @@ else
     echo "Warning: Finder layout step skipped (no GUI session); DMG still contains App and Applications link." >&2
 fi
 
-# Hide background folder if SetFile is available.
+# Hide helper files if SetFile is available.
 if command -v SetFile >/dev/null 2>&1; then
     SetFile -a V "$MOUNT_DIR/.background" || true
+    SetFile -a V "$MOUNT_DIR/.metadata_never_index" || true
 fi
 
 chmod -Rf go-w "$MOUNT_DIR" >/dev/null 2>&1 || true
 sync
-sleep 1
+sleep 2
 
-hdiutil detach "$MOUNT_DEV" -quiet || hdiutil detach "$MOUNT_DEV" -force -quiet
+# Retry detach to avoid transient EBUSY (exit code 16) while Finder/mds finishes flushing metadata.
+DETACHED=0
+for attempt in 1 2 3 4 5 6; do
+    if [ "$attempt" -le 3 ]; then
+        if hdiutil detach "$MOUNT_DEV"; then
+            DETACHED=1
+            break
+        fi
+    else
+        if hdiutil detach "$MOUNT_DEV" -force; then
+            DETACHED=1
+            break
+        fi
+    fi
+    echo "hdiutil detach attempt $attempt busy, retrying in 2s..." >&2
+    sleep 2
+done
+
+if [ "$DETACHED" -ne 1 ]; then
+    echo "Failed to detach temporary DMG device: $MOUNT_DEV" >&2
+    exit 1
+fi
 MOUNT_DEV=""
 
 rm -f "$OUT_DMG"
-hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -ov -o "$OUT_DMG" >/dev/null
+hdiutil convert "$RW_DMG" -format UDZO -imagekey zlib-level=9 -ov -o "$OUT_DMG"
 echo "Built DMG: $OUT_DMG"
