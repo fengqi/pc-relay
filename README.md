@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 Dual-transport notification forwarder from **Android → Desktop (macOS & Windows)**. Supports both **End-to-End Encrypted Relay (HTTPS + SSE)** and **Bluetooth Low Energy (BLE GATT auto-reconnect)** simultaneously, with one-tap mode switching on Android (**Auto (BLE first) / BLE Only / Relay Only**).
 
-See [docs/protocol.md](docs/protocol.md) for the full wire protocol, AES-256-GCM envelope layout, SSE stream spec, and BLE chunking specification.
+See [docs/protocol.md](docs/protocol.md) for the wire protocol and [docs/guide.md](docs/guide.md) for architecture FAQ, multi-PC usage, troubleshooting, and Android release signing.
 
 ---
 
@@ -13,7 +13,7 @@ See [docs/protocol.md](docs/protocol.md) for the full wire protocol, AES-256-GCM
 ```text
 pc-relay/
 ├── assets/icons/        # Source SVGs for the Relay Arc icon system
-├── docs/protocol.md     # Unified protocol spec (pairing URI, AES-256-GCM, SSE, BLE chunking)
+├── docs/                # Protocol spec (protocol.md) and usage/troubleshooting guide (guide.md)
 ├── relay/               # Go Relay server (standard library only, zero external dependencies)
 ├── macos/               # macOS Swift menu bar app (CoreBluetooth + URLSession SSE + UserNotifications)
 ├── windows/             # Windows C# tray app (WinForms + WinRT GattServiceProvider + HttpClient SSE)

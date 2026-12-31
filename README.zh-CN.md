@@ -4,7 +4,7 @@
 
 Android 手机 → 电脑（macOS / Windows）双通道通知转发工具。同时支持 **方案 A（端到端加密 Relay 中转）** 与 **方案 B（低功耗蓝牙 BLE GATT 自动回连）**，手机端可一键切换 **自动（BLE 优先）/ 仅蓝牙 / 仅中转**。
 
-详细协议与加密布局见 [docs/protocol.md](docs/protocol.md)。
+协议规范见 [docs/protocol.md](docs/protocol.md)，架构背景、多电脑协同规则、各端排障与 Release 签名步骤见 [docs/guide.md](docs/guide.md)。
 
 ---
 
@@ -13,7 +13,7 @@ Android 手机 → 电脑（macOS / Windows）双通道通知转发工具。同�
 ```text
 pc-relay/
 ├── assets/icons/        # Stitch 设计的 Relay Arc 全套源 SVG 图标
-├── docs/protocol.md     # 统一协议规范（配对 URI、AES-256-GCM 信封、SSE、BLE 分包）
+├── docs/                # 通信协议规范（protocol.md）与使用排障手册（guide.md）
 ├── relay/               # Go 中转服务端（纯标准库，零外部依赖）
 ├── macos/               # macOS Swift 菜单栏客户端（CoreBluetooth + URLSession SSE + UserNotifications）
 ├── windows/             # Windows C# 托盘客户端（WinForms + WinRT GattServiceProvider + HttpClient SSE）
