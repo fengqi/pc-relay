@@ -5,12 +5,30 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class RelayNotificationListenerService : NotificationListenerService() {
+
+    private data class PostedRecord(
+        val title: String,
+        val text: String,
+        val postedAtMs: Long,
+    )
+
+    private val activeKeys = ConcurrentHashMap<String, PostedRecord>()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         (application as PCRelayApp).dispatcher.syncRuntimeState()
+    }
+
+    override fun onListenerDisconnected() {
+        activeKeys.clear()
+        super.onListenerDisconnected()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.key?.let { activeKeys.remove(it) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -32,6 +50,14 @@ class RelayNotificationListenerService : NotificationListenerService() {
         }
 
         val extras = notification.extras ?: return
+        // Skip download/upload/sync progress bar notifications; completion notifications have no progress bar.
+        if (notification.category == Notification.CATEGORY_PROGRESS ||
+            extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 ||
+            extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        ) {
+            return
+        }
+
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val text = bigText.ifEmpty {
@@ -40,6 +66,19 @@ class RelayNotificationListenerService : NotificationListenerService() {
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
 
         if (title.isEmpty() && text.isEmpty()) return
+
+        val key = sbn.key
+        val now = System.currentTimeMillis()
+        val prev = activeKeys[key]
+        if (prev != null) {
+            if ((notification.flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0) {
+                return
+            }
+            if (prev.title == title && prev.text == text && now - prev.postedAtMs < 5_000L) {
+                return
+            }
+        }
+        activeKeys[key] = PostedRecord(title = title, text = text, postedAtMs = now)
 
         val appName = resolveAppLabel(pkg)
         val payload = NotificationPayload(
