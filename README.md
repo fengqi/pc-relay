@@ -33,6 +33,8 @@ Pushing a 3-segment semver tag (`vX.Y.Z`, e.g. `v0.1.0`) triggers [.github/workf
 | macOS Client (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.zip` |
 | Android Client (Kotlin) | Android `arm64-v8a` | `pc-relay-android-arm64.apk` |
 
+Required GitHub Actions Secrets for Android Release signing: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+
 ---
 
 ## Quick Start

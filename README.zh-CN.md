@@ -33,6 +33,8 @@ pc-relay/
 | macOS 客户端 (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.zip` |
 | Android 客户端 (Kotlin) | Android `arm64-v8a` | `pc-relay-android-arm64.apk` |
 
+Android 正式发布构建需在仓库 Actions Secrets 中配置：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。
+
 ---
 
 ## 快速上手
