@@ -1,0 +1,21 @@
+# macOS / Swift
+macos/.build/
+macos/.swiftpm/
+macos/build/
+.DS_Store
+
+# Windows / .NET
+windows/bin/
+windows/obj/
+windows/.local/
+
+# Android / Gradle
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+
+# Go binaries
+relay/pc-relay
+relay/pc-relay.exe
