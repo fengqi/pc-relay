@@ -19,7 +19,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.launch
@@ -161,10 +163,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
-            app.bleManager.statusSummary.collect { refreshUi() }
-        }
-        lifecycleScope.launch {
-            app.dispatcher.lastDeliveryStatus.collect { textLastDelivery.text = "最近投递：$it" }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    app.bleManager.statusSummary.collect { refreshUi() }
+                }
+                launch {
+                    app.dispatcher.lastDeliveryStatus.collect { textLastDelivery.text = "最近投递：$it" }
+                }
+            }
         }
     }
 

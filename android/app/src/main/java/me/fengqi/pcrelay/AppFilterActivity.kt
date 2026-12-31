@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -29,7 +30,6 @@ class AppFilterActivity : AppCompatActivity() {
     private data class AppEntry(
         val packageName: String,
         val label: String,
-        val icon: Drawable,
     )
 
     private lateinit var app: PCRelayApp
@@ -37,6 +37,7 @@ class AppFilterActivity : AppCompatActivity() {
     private lateinit var textCount: TextView
     private lateinit var listView: ListView
 
+    private val iconCache = LruCache<String, Drawable>(48)
     private var currentMode: FilterMode = FilterMode.BLACKLIST
     private val selectedPackages = mutableSetOf<String>()
     private var allApps: List<AppEntry> = emptyList()
@@ -52,7 +53,28 @@ class AppFilterActivity : AppCompatActivity() {
             val view = convertView ?: LayoutInflater.from(parent.context)
                 .inflate(R.layout.item_app_filter, parent, false)
             val entry = visibleApps[position]
-            view.findViewById<ImageView>(R.id.imgAppIcon).setImageDrawable(entry.icon)
+            val iconView = view.findViewById<ImageView>(R.id.imgAppIcon)
+            iconView.tag = entry.packageName
+
+            val cached = iconCache.get(entry.packageName)
+            if (cached != null) {
+                iconView.setImageDrawable(cached)
+            } else {
+                iconView.setImageDrawable(null)
+                val pkg = entry.packageName
+                lifecycleScope.launch {
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching { packageManager.getApplicationIcon(pkg) }.getOrNull()
+                    }
+                    if (loaded != null) {
+                        iconCache.put(pkg, loaded)
+                        if (iconView.tag == pkg) {
+                            iconView.setImageDrawable(loaded)
+                        }
+                    }
+                }
+            }
+
             view.findViewById<TextView>(R.id.textAppLabel).text = entry.label
             view.findViewById<TextView>(R.id.textAppPkg).text = entry.packageName
             view.findViewById<MaterialCheckBox>(R.id.checkAppSelected).isChecked =
@@ -156,7 +178,6 @@ class AppFilterActivity : AppCompatActivity() {
                             AppEntry(
                                 packageName = pkg,
                                 label = pm.getApplicationLabel(info).toString(),
-                                icon = pm.getApplicationIcon(info),
                             )
                         }.getOrNull()
                     }
@@ -185,5 +206,10 @@ class AppFilterActivity : AppCompatActivity() {
     private fun updateCountLabel() {
         val hint = if (currentMode == FilterMode.WHITELIST) "仅转发" else "排除"
         textCount.text = "当前模式：$hint（已选 ${selectedPackages.size} 个应用）"
+    }
+
+    override fun onDestroy() {
+        iconCache.evictAll()
+        super.onDestroy()
     }
 }
