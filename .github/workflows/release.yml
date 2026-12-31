@@ -30,6 +30,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: relay/go.mod
+          cache: false
 
       - name: Build Go relay binary (x86_64)
         working-directory: relay
@@ -62,6 +63,7 @@ jobs:
       - name: Publish Windows x64 single-file executable
         shell: pwsh
         run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
           dotnet publish windows/PCRelayWindows.csproj `
             -c Release `
             -r win-x64 `
@@ -69,8 +71,9 @@ jobs:
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:DebugType=None `
-            -p:Version="${env:GITHUB_REF_NAME.TrimStart('v')}" `
+            "-p:Version=$version" `
             -o dist/win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path dist/win-x64/* -DestinationPath dist/PCRelayWindows-win-x64.zip -Force
 
       - uses: actions/upload-artifact@v4
