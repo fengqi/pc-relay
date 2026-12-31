@@ -1,0 +1,126 @@
+# PC Relay
+
+English | [简体中文](README.zh-CN.md)
+
+Dual-transport notification forwarder from **Android → Desktop (macOS & Windows)**. Supports both **End-to-End Encrypted Relay (HTTPS + SSE)** and **Bluetooth Low Energy (BLE GATT auto-reconnect)** simultaneously, with one-tap mode switching on Android (**Auto (BLE first) / BLE Only / Relay Only**).
+
+See [docs/protocol.md](docs/protocol.md) for the full wire protocol, AES-256-GCM envelope layout, SSE stream spec, and BLE chunking specification.
+
+---
+
+## Project Structure
+
+```text
+pc-relay/
+├── assets/icons/        # Source SVGs for the Relay Arc icon system
+├── docs/protocol.md     # Unified protocol spec (pairing URI, AES-256-GCM, SSE, BLE chunking)
+├── relay/               # Go Relay server (standard library only, zero external dependencies)
+├── macos/               # macOS Swift menu bar app (CoreBluetooth + URLSession SSE + UserNotifications)
+├── windows/             # Windows C# tray app (WinForms + WinRT GattServiceProvider + HttpClient SSE)
+└── android/             # Android Kotlin app (NotificationListenerService + BLE Central + Relay POST + QR scan)
+```
+
+---
+
+## Release Targets (GitHub Actions)
+
+Pushing a 3-segment semver tag (`vX.Y.Z`, e.g. `v0.1.0`) triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build and publish:
+
+| Component | Target Architecture | Artifact |
+| :--- | :--- | :--- |
+| Relay Server (Go) | Linux `x86_64` (`amd64`) | `pc-relay-server-linux-amd64.tar.gz` |
+| Windows Client (C#) | Windows `x86_64` (`win-x64`) | `PCRelayWindows-win-x64.zip` |
+| macOS Client (Swift) | macOS Apple Silicon (`arm64`) | `PCRelayMac-macos-arm64.zip` |
+| Android Client (Kotlin) | Android `arm64-v8a` | `pc-relay-android-arm64.apk` |
+
+---
+
+## Quick Start
+
+### 1. Deploy Go Relay (for Relay mode or Auto fallback)
+
+```bash
+cd relay
+go build -o pc-relay .
+./pc-relay -addr :8080 -auth-token "your-strong-secret"
+```
+
+Or via environment variables:
+
+```bash
+PC_RELAY_ADDR=:8080 PC_RELAY_AUTH_TOKEN="your-strong-secret" ./pc-relay
+```
+
+Put an HTTPS reverse proxy (Nginx / Caddy / Cloudflare Tunnel) in front in production. The server sets `X-Accel-Buffering: no` automatically to prevent SSE buffering.
+
+---
+
+### 2. Run macOS Menu Bar Client (arm64)
+
+Build the signed `.app` bundle (recommended so macOS `UNUserNotificationCenter`, custom `AppIcon`, and Bluetooth permissions work cleanly):
+
+```bash
+cd macos
+./scripts/build_app.sh
+open build/PCRelayMac.app
+```
+
+> During local development, `swift run` also works and falls back to `osascript` for notifications when launched outside a `.app` bundle.
+
+On first launch, a random `channel` and 32-byte AES-256 key are generated in `~/Library/Application Support/PCRelay/config.json`:
+1. Click the menu bar icon → **Configure Relay URL & Token** (leave empty for BLE-only).
+2. Click **Show Pairing QR Code** to scan directly from Android, or **Copy Pairing Code (`pcrelay://...`)** to share with another computer.
+
+---
+
+### 3. Run Windows Tray Client (x86_64)
+
+On Windows 10/11 with .NET 8+ SDK:
+
+```powershell
+cd windows
+dotnet run
+```
+
+Or publish a single-file binary:
+
+```powershell
+cd windows
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+```
+
+- Configuration is stored at `%APPDATA%\PCRelay\config.json`.
+- To receive notifications on both Mac and Windows, generate credentials on one computer and import the same `pcrelay://...` URI on the other.
+- **Bluetooth Sleep Tip**: If BLE advertising stops after sleep/wake, open **Device Manager → Bluetooth → Adapter Properties → Power Management** and uncheck *"Allow the computer to turn off this device to save power"*.
+
+---
+
+### 4. Build & Configure Android Client (arm64)
+
+Build with the bundled Gradle Wrapper (or open `android/` in Android Studio):
+
+```bash
+cd android
+ANDROID_HOME="$HOME/Library/Android/sdk" ./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+After installation:
+1. Tap **Notification Permission** and enable **PC Relay**.
+2. Tap **Bluetooth Permission** and **Battery Optimization** (recommended to prevent Doze from throttling background delivery).
+3. Tap **Scan Pairing QR Code** to scan the QR code shown on macOS/Windows (or paste `pcrelay://v1?...` manually).
+4. For BLE transport: tap **Scan Bluetooth PC** and pick your running desktop to bind and pair (Bonding exchanges IRK so desktop RPA MAC rotation does not break `autoConnect`).
+5. Use the top segmented control to switch between **Auto / BLE Only / Relay Only** and tap **Send Test Notification** to verify.
+
+---
+
+## Security
+
+- Every notification is encrypted on Android with **AES-256-GCM** using a unique random 12-byte nonce before leaving the phone; the Relay server never sees plaintext.
+- Both BLE and Relay carry the exact same ciphertext envelope and message `id`; desktop clients deduplicate the last 256 IDs so switching transports never causes duplicate alerts.
+
+---
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) for details.

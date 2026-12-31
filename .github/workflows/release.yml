@@ -1,0 +1,149 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  validate-tag:
+    name: Validate SemVer Tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure strict v0.0.0 tag format
+        run: |
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Tag '${GITHUB_REF_NAME}' does not match strict 3-segment format vX.Y.Z"
+            exit 1
+          fi
+
+  build-relay:
+    name: Build Relay (linux-amd64)
+    needs: validate-tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: relay/go.mod
+
+      - name: Build Go relay binary (x86_64)
+        working-directory: relay
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p ../dist/relay
+          go vet ./...
+          go build -trimpath -ldflags="-s -w" -o ../dist/relay/pc-relay-server-linux-amd64 .
+          tar -C ../dist/relay -czf ../dist/pc-relay-server-linux-amd64.tar.gz pc-relay-server-linux-amd64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-linux-amd64
+          path: dist/pc-relay-server-linux-amd64.tar.gz
+
+  build-windows:
+    name: Build Windows (win-x64)
+    needs: validate-tag
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish Windows x64 single-file executable
+        shell: pwsh
+        run: |
+          dotnet publish windows/PCRelayWindows.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:DebugType=None `
+            -p:Version="${env:GITHUB_REF_NAME.TrimStart('v')}" `
+            -o dist/win-x64
+          Compress-Archive -Path dist/win-x64/* -DestinationPath dist/PCRelayWindows-win-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-win-x64
+          path: dist/PCRelayWindows-win-x64.zip
+
+  build-macos:
+    name: Build macOS (arm64)
+    needs: validate-tag
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build macOS arm64 app bundle
+        env:
+          APP_VERSION: ${{ github.ref_name }}
+        run: |
+          chmod +x macos/scripts/build_app.sh
+          ./macos/scripts/build_app.sh
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent macos/build/PCRelayMac.app dist/PCRelayMac-macos-arm64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/PCRelayMac-macos-arm64.zip
+
+  build-android:
+    name: Build Android (arm64)
+    needs: validate-tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build Android arm64 APK
+        working-directory: android
+        env:
+          APP_VERSION: ${{ github.ref_name }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk ../dist/pc-relay-android-arm64.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64
+          path: dist/pc-relay-android-arm64.apk
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-relay, build-windows, build-macos, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        working-directory: release-artifacts
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release-artifacts/* \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes
