@@ -47,17 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Holds an exclusive flock on a per-user lock file so only one instance runs,
-    /// covering both Finder `.app` launches and direct CLI/duplicate-bundle launches.
+    /// Atomically acquires a non-blocking exclusive lock via `O_EXLOCK | O_NONBLOCK` so only one
+    /// instance runs across Finder `.app`, CLI, and duplicate-bundle launches.
     private func acquireSingleInstanceLock() -> Bool {
         let dir = AppConfig.configFileURL().deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let lockPath = dir.appendingPathComponent("instance.lock").path
-        let fd = Darwin.open(lockPath, O_CREAT | O_RDWR, 0o600)
-        guard fd >= 0 else { return true }
-        if Darwin.flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            Darwin.close(fd)
-            return false
+        let fd = Darwin.open(lockPath, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK, 0o600)
+        if fd < 0 {
+            return errno != EWOULDBLOCK
         }
         instanceLockFD = fd
         return true
