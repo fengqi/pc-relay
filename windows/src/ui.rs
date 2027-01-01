@@ -22,7 +22,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
+    DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, FindWindowW,
     GWLP_USERDATA, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextW,
     HICON, HMENU, IDI_INFORMATION, IDYES, IMAGE_ICON, IsDialogMessageW, LR_DEFAULTSIZE, LR_SHARED, LoadIconW,
     LoadImageW, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MF_CHECKED, MF_GRAYED,
@@ -44,8 +44,11 @@ use crate::config::AppConfig;
 use crate::crypto::{NotificationDeduplicator, decrypt_envelope};
 use crate::relay::RelayClient;
 
+const TRAY_WINDOW_CLASS: PCWSTR = w!("PCRelayTrayHiddenWindow");
+
 const WM_TRAY_ICON: u32 = WM_APP + 1;
 const WM_UI_EVENT: u32 = WM_APP + 2;
+const WM_ALREADY_RUNNING: u32 = WM_APP + 3;
 
 const CMD_TOGGLE_BLE: usize = 1001;
 const CMD_TOGGLE_RELAY: usize = 1002;
@@ -135,23 +138,32 @@ fn post_ui_event(hwnd_raw: usize, queue: &Mutex<Vec<UiEvent>>, event: UiEvent) {
     }
 }
 
+pub fn notify_existing_instance() {
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(TRAY_WINDOW_CLASS, PCWSTR::null())
+            && !hwnd.0.is_null()
+        {
+            let _ = PostMessageW(Some(hwnd), WM_ALREADY_RUNNING, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
 pub fn run_tray_app() {
     unsafe {
         let hmodule = GetModuleHandleW(None).unwrap_or_default();
         let hinstance = HINSTANCE(hmodule.0);
 
-        let class_name = w!("PCRelayTrayHiddenWindow");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(tray_wnd_proc),
             hInstance: hinstance,
-            lpszClassName: class_name,
+            lpszClassName: TRAY_WINDOW_CLASS,
             ..Default::default()
         };
         RegisterClassW(&wc);
 
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE::default(),
-            class_name,
+            TRAY_WINDOW_CLASS,
             w!("PC Relay"),
             WINDOW_STYLE::default(),
             0,
@@ -398,6 +410,22 @@ unsafe extern "system" fn tray_wnd_proc(
 
     if msg == WM_UI_EVENT {
         drain_ui_events();
+        return LRESULT(0);
+    }
+
+    if msg == WM_ALREADY_RUNNING {
+        APP_STATE.with(|cell| {
+            if let Some(state) = cell.borrow().as_ref() {
+                show_toast(
+                    state.hwnd,
+                    state.tray_icon,
+                    "PC Relay",
+                    "已在后台运行",
+                    "请点击右下角系统托盘图标操作",
+                    "提示",
+                );
+            }
+        });
         return LRESULT(0);
     }
 

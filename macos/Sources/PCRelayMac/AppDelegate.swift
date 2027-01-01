@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import Darwin
 import Foundation
 
 @MainActor
@@ -21,8 +22,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bleService: BlePeripheralService?
     private var relayClient: RelayClient?
     private var wakeObserver: NSObjectProtocol?
+    private var instanceLockFD: Int32 = -1
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard acquireSingleInstanceLock() else {
+            NSApp.terminate(nil)
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         setupMenuBar()
         setupTransports()
@@ -35,6 +41,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
+        if instanceLockFD >= 0 {
+            Darwin.close(instanceLockFD)
+            instanceLockFD = -1
+        }
+    }
+
+    /// Holds an exclusive flock on a per-user lock file so only one instance runs,
+    /// covering both Finder `.app` launches and direct CLI/duplicate-bundle launches.
+    private func acquireSingleInstanceLock() -> Bool {
+        let dir = AppConfig.configFileURL().deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let lockPath = dir.appendingPathComponent("instance.lock").path
+        let fd = Darwin.open(lockPath, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { return true }
+        if Darwin.flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            Darwin.close(fd)
+            return false
+        }
+        instanceLockFD = fd
+        return true
     }
 
     private func setupMenuBar() {
