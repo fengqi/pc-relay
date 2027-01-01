@@ -71,23 +71,60 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: no
 [Code]
 const
   WM_CLOSE = $0010;
+  UninstallRegKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8E3C2F71-4A19-4C8B-9B62-7D4E5F1A2B3C}_is1';
 
-// Gracefully close running tray instance so the tray icon and BLE GATT service clean up before overwrite/uninstall.
+function GetInstalledVersion(var InstalledVer: string): Boolean;
+begin
+  InstalledVer := '';
+  Result := RegQueryStringValue(HKCU, UninstallRegKey, 'DisplayVersion', InstalledVer)
+    or RegKeyExists(HKCU, UninstallRegKey);
+end;
+
+function InitializeSetup(): Boolean;
+var
+  InstalledVer: string;
+  Prompt: string;
+begin
+  Result := True;
+  if (not WizardSilent) and GetInstalledVersion(InstalledVer) then
+  begin
+    if InstalledVer <> '' then
+      Prompt := 'PC Relay ' + InstalledVer + ' is already installed.' + #13#10#13#10 +
+        'Close any running instance and install PC Relay {#MyAppVersion} over it?' + #13#10 +
+        'Your saved pairing configuration and keys will be preserved.'
+    else
+      Prompt := 'PC Relay is already installed.' + #13#10#13#10 +
+        'Close any running instance and install PC Relay {#MyAppVersion} over it?' + #13#10 +
+        'Your saved pairing configuration and keys will be preserved.';
+
+    if MsgBox(Prompt, mbConfirmation, MB_YESNO or MB_DEFBUTTON1) <> IDYES then
+      Result := False;
+  end;
+end;
+
+// Gracefully close all running tray instances so tray icons and BLE GATT services clean up before overwrite/uninstall.
 procedure CloseRunningTrayApp;
 var
   Hwnd: HWND;
   Attempts: Integer;
+  ResultCode: Integer;
 begin
-  Hwnd := FindWindowByClassName('PCRelayTrayHiddenWindow');
-  if Hwnd = 0 then
-    Exit;
-
-  PostMessage(Hwnd, WM_CLOSE, 0, 0);
   Attempts := 0;
-  while (Attempts < 20) and (FindWindowByClassName('PCRelayTrayHiddenWindow') <> 0) do
+  while Attempts < 30 do
   begin
+    Hwnd := FindWindowByClassName('PCRelayTrayHiddenWindow');
+    if Hwnd = 0 then
+      Exit;
+    PostMessage(Hwnd, WM_CLOSE, 0, 0);
     Sleep(100);
     Attempts := Attempts + 1;
+  end;
+
+  // Fallback if any instance remains unresponsive after 3 seconds.
+  if FindWindowByClassName('PCRelayTrayHiddenWindow') <> 0 then
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM {#MyAppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(200);
   end;
 end;
 
