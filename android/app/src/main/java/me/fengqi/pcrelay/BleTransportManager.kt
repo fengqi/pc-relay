@@ -17,6 +17,8 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CompletableDeferred
@@ -50,14 +52,17 @@ class BleTransportManager(private val context: Context) {
         val device: BoundBleDevice,
         var gatt: BluetoothGatt? = null,
         @Volatile var writeChar: BluetoothGattCharacteristic? = null,
+        @Volatile var statusChar: BluetoothGattCharacteristic? = null,
         @Volatile var ready: Boolean = false,
         @Volatile var refreshedOnce: Boolean = false,
+        @Volatile var cccdRetried: Boolean = false,
         @Volatile var connected: Boolean = false,
         @Volatile var mtu: Int = 23,
         val writeMutex: Mutex = Mutex(),
         @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null,
     )
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
     private val sessions = ConcurrentHashMap<String, PeerSession>()
@@ -106,7 +111,7 @@ class BleTransportManager(private val context: Context) {
         // Close sessions removed by user.
         for ((addr, session) in sessions.entries.toList()) {
             if (addr !in wanted) {
-                session.gatt?.close()
+                closeSession(session)
                 sessions.remove(addr)
             }
         }
@@ -130,10 +135,22 @@ class BleTransportManager(private val context: Context) {
 
     fun disconnectAll() {
         for (session in sessions.values) {
-            session.pendingWrite?.complete(false)
-            session.gatt?.close()
+            closeSession(session)
         }
         sessions.clear()
+    }
+
+    private fun closeSession(session: PeerSession) {
+        session.connected = false
+        session.ready = false
+        session.refreshedOnce = false
+        session.cccdRetried = false
+        session.writeChar = null
+        session.statusChar = null
+        session.pendingWrite?.complete(false)
+        val gatt = session.gatt
+        session.gatt = null
+        gatt?.close()
     }
 
     /**
@@ -281,7 +298,10 @@ class BleTransportManager(private val context: Context) {
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     session.connected = false
                     session.ready = false
+                    session.refreshedOnce = false
+                    session.cccdRetried = false
                     session.writeChar = null
+                    session.statusChar = null
                     session.pendingWrite?.complete(false)
                     refreshStatusSummary()
                     // Keep gatt open because autoConnect=true lets hardware reconnect automatically.
@@ -306,14 +326,22 @@ class BleTransportManager(private val context: Context) {
                 val service = gatt.getService(ProtocolConstants.BLE_SERVICE_UUID)
                 session.writeChar = service?.getCharacteristic(ProtocolConstants.BLE_WRITE_CHAR_UUID)
                 val statusChar = service?.getCharacteristic(ProtocolConstants.BLE_STATUS_CHAR_UUID)
+                session.statusChar = statusChar
 
                 // Subscribe to the Notify characteristic so macOS bluetoothd keeps the BLE link alive
                 // and desktop clients can track live connected phone count.
                 if (session.writeChar != null && statusChar != null) {
                     if (statusChar.getDescriptor(CCCD_UUID) == null && !session.refreshedOnce) {
                         // Clear stale Android GATT cache when desktop upgrades 7C5A0003 to include Notify/CCCD.
+                        // BluetoothGatt.refresh() runs asynchronously in the Bluetooth stack, so wait briefly
+                        // before triggering a fresh service discovery.
                         session.refreshedOnce = true
-                        if (refreshGattCache(gatt) && gatt.discoverServices()) {
+                        if (refreshGattCache(gatt)) {
+                            mainHandler.postDelayed({
+                                if (session.connected && session.gatt === gatt && !gatt.discoverServices()) {
+                                    markPeerReady(session)
+                                }
+                            }, 300L)
                             return
                         }
                     }
@@ -323,11 +351,7 @@ class BleTransportManager(private val context: Context) {
                     }
                 }
 
-                session.ready = session.writeChar != null
-                refreshStatusSummary()
-                if (session.ready) {
-                    onPeerReady?.invoke()
-                }
+                markPeerReady(session)
             }
 
             override fun onDescriptorWrite(
@@ -335,13 +359,19 @@ class BleTransportManager(private val context: Context) {
                 descriptor: BluetoothGattDescriptor,
                 status: Int,
             ) {
-                if (descriptor.uuid == CCCD_UUID) {
-                    session.ready = session.writeChar != null
-                    refreshStatusSummary()
-                    if (session.ready) {
-                        onPeerReady?.invoke()
-                    }
+                if (descriptor.uuid != CCCD_UUID) return
+                if (status != BluetoothGatt.GATT_SUCCESS && !session.cccdRetried) {
+                    session.cccdRetried = true
+                    mainHandler.postDelayed({
+                        if (!session.connected || session.gatt !== gatt) return@postDelayed
+                        val statusChar = session.statusChar
+                        if (!subscribeStatusCharacteristic(gatt, statusChar)) {
+                            markPeerReady(session)
+                        }
+                    }, 500L)
+                    return
                 }
+                markPeerReady(session)
             }
 
             override fun onCharacteristicWrite(
@@ -351,6 +381,14 @@ class BleTransportManager(private val context: Context) {
             ) {
                 session.pendingWrite?.complete(status == BluetoothGatt.GATT_SUCCESS)
             }
+        }
+    }
+
+    private fun markPeerReady(session: PeerSession) {
+        session.ready = session.writeChar != null
+        refreshStatusSummary()
+        if (session.ready) {
+            onPeerReady?.invoke()
         }
     }
 
