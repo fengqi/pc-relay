@@ -11,6 +11,11 @@ use windows::Win32::System::DataExchange::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
+    WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSRegisterSessionNotification,
+    WTSSessionInfoEx, WTSUnRegisterSessionNotification,
+};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW, Shell_NotifyIconW,
@@ -26,11 +31,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_CXSCREEN, SM_CYSCREEN, SPI_GETNONCLIENTMETRICS, SW_SHOW, SendMessageW, SetForegroundWindow,
     SetWindowLongPtrW, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
     TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND,
-    WM_DESTROY, WM_LBUTTONUP, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETFONT, WNDCLASSW,
-    WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE,
+    WM_DESTROY, WM_LBUTTONUP, WM_PAINT, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETFONT,
+    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WTS_CONSOLE_CONNECT,
+    WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
+    WTS_SESSION_UNLOCK,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::ble::BlePeripheralService;
 use crate::config::AppConfig;
@@ -49,6 +56,7 @@ const CMD_CONFIG_RELAY: usize = 1006;
 const CMD_REGEN_KEY: usize = 1007;
 const CMD_SEND_TEST: usize = 1008;
 const CMD_QUIT: usize = 1009;
+const CMD_TOGGLE_PAUSE_LOCKED: usize = 1010;
 
 const ID_BTN_OK: usize = 1; // IDOK: triggered by Enter via IsDialogMessageW
 const ID_BTN_CANCEL: usize = 2; // IDCANCEL: triggered by Esc via IsDialogMessageW
@@ -71,6 +79,7 @@ struct AppState {
     tray_icon: HICON,
     taskbar_created_msg: u32,
     config: AppConfig,
+    screen_locked: bool,
     ble_status: String,
     relay_status: String,
     ble: BlePeripheralService,
@@ -180,6 +189,7 @@ pub fn run_tray_app() {
             tray_icon,
             taskbar_created_msg,
             config,
+            screen_locked: query_session_locked(),
             ble_status: "初始化中...".to_string(),
             relay_status: "初始化中...".to_string(),
             ble: BlePeripheralService::new(ble_on_env, ble_on_status),
@@ -187,6 +197,7 @@ pub fn run_tray_app() {
             events,
         });
 
+        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         add_tray_icon(state.hwnd, state.tray_icon);
         apply_transports(&state, &shared_key);
 
@@ -202,6 +213,7 @@ pub fn run_tray_app() {
 
         APP_STATE.with(|cell| {
             if let Some(state) = cell.borrow_mut().take() {
+                let _ = WTSUnRegisterSessionNotification(state.hwnd);
                 state.ble.stop();
                 state.relay.stop();
                 remove_tray_icon(state.hwnd);
@@ -398,6 +410,23 @@ unsafe extern "system" fn tray_wnd_proc(
         return LRESULT(1);
     }
 
+    if msg == WM_WTSSESSION_CHANGE {
+        let event = wparam.0 as u32;
+        let next_locked = match event {
+            WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => Some(true),
+            WTS_SESSION_UNLOCK | WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => Some(false),
+            _ => None,
+        };
+        if let Some(locked) = next_locked {
+            APP_STATE.with(|cell| {
+                if let Some(state) = cell.borrow_mut().as_mut() {
+                    state.screen_locked = locked;
+                }
+            });
+        }
+        return LRESULT(0);
+    }
+
     if msg == WM_DESTROY {
         unsafe { PostQuitMessage(0) };
         return LRESULT(0);
@@ -443,11 +472,41 @@ fn drain_ui_events() {
                     body,
                     source,
                 } => {
+                    if state.config.pause_when_locked && state.screen_locked {
+                        continue;
+                    }
                     show_toast(state.hwnd, state.tray_icon, &app, &title, &body, &source);
                 }
             }
         }
     });
+}
+
+fn query_session_locked() -> bool {
+    unsafe {
+        let mut buffer = PWSTR::null();
+        let mut bytes_returned = 0u32;
+        let ok = WTSQuerySessionInformationW(
+            Some(WTS_CURRENT_SERVER_HANDLE),
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut buffer,
+            &mut bytes_returned,
+        )
+        .is_ok();
+        if !ok || buffer.is_null() {
+            return false;
+        }
+        let locked = if (bytes_returned as usize) >= std::mem::size_of::<WTSINFOEXW>() {
+            let info = &*(buffer.0 as *const WTSINFOEXW);
+            info.Level == 1
+                && info.Data.WTSInfoExLevel1.SessionFlags as u32 == WTS_SESSIONSTATE_LOCK
+        } else {
+            false
+        };
+        WTSFreeMemory(buffer.0 as *mut _);
+        locked
+    }
 }
 
 fn show_context_menu(hwnd: HWND) {
@@ -458,10 +517,12 @@ fn show_context_menu(hwnd: HWND) {
                 s.relay_status.clone(),
                 s.config.ble_enabled,
                 s.config.relay_enabled,
+                s.config.pause_when_locked,
             )
         })
     });
-    let Some((ble_status, relay_status, ble_enabled, relay_enabled)) = snapshot else {
+    let Some((ble_status, relay_status, ble_enabled, relay_enabled, pause_when_locked)) = snapshot
+    else {
         return;
     };
 
@@ -476,8 +537,15 @@ fn show_context_menu(hwnd: HWND) {
 
         let ble_flag = MF_STRING | if ble_enabled { MF_CHECKED } else { MF_UNCHECKED };
         let relay_flag = MF_STRING | if relay_enabled { MF_CHECKED } else { MF_UNCHECKED };
+        let pause_flag = MF_STRING | if pause_when_locked { MF_CHECKED } else { MF_UNCHECKED };
         let _ = AppendMenuW(menu, ble_flag, CMD_TOGGLE_BLE, w!("启用蓝牙接收 (BLE)"));
         let _ = AppendMenuW(menu, relay_flag, CMD_TOGGLE_RELAY, w!("启用中转接收 (Relay)"));
+        let _ = AppendMenuW(
+            menu,
+            pause_flag,
+            CMD_TOGGLE_PAUSE_LOCKED,
+            w!("锁屏时暂停转发"),
+        );
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
 
         let _ = AppendMenuW(menu, MF_STRING, CMD_SHOW_QR, w!("显示配对二维码..."));
@@ -512,6 +580,12 @@ fn handle_menu_command(cmd: usize) {
                 state.config.relay_enabled = !state.config.relay_enabled;
                 state.config.save();
                 apply_transports_current(state);
+            }
+        }),
+        CMD_TOGGLE_PAUSE_LOCKED => APP_STATE.with(|cell| {
+            if let Some(state) = cell.borrow_mut().as_mut() {
+                state.config.pause_when_locked = !state.config.pause_when_locked;
+                state.config.save();
             }
         }),
         CMD_SHOW_QR => {
@@ -616,11 +690,13 @@ fn handle_menu_command(cmd: usize) {
                             let old_token = state.config.relay_token.clone();
                             let old_ble = state.config.ble_enabled;
                             let old_relay_enabled = state.config.relay_enabled;
+                            let old_pause_locked = state.config.pause_when_locked;
                             state.config = AppConfig::generate_default();
                             state.config.relay_url = old_relay;
                             state.config.relay_token = old_token;
                             state.config.ble_enabled = old_ble;
                             state.config.relay_enabled = old_relay_enabled;
+                            state.config.pause_when_locked = old_pause_locked;
                             state.config.save();
                             apply_transports_current(state);
                         }

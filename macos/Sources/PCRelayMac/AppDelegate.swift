@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var relayStatusMenuItem: NSMenuItem!
     private var bleToggleItem: NSMenuItem!
     private var relayToggleItem: NSMenuItem!
+    private var pauseWhenLockedToggleItem: NSMenuItem!
 
     private var bleActive = false
     private var relayActive = false
@@ -60,6 +62,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         relayToggleItem.target = self
         relayToggleItem.state = config.relayEnabled ? .on : .off
         menu.addItem(relayToggleItem)
+
+        pauseWhenLockedToggleItem = NSMenuItem(title: "锁屏时暂停转发", action: #selector(togglePauseWhenLocked), keyEquivalent: "")
+        pauseWhenLockedToggleItem.target = self
+        pauseWhenLockedToggleItem.state = config.pauseWhenLocked ? .on : .off
+        menu.addItem(pauseWhenLockedToggleItem)
 
         menu.addItem(.separator())
 
@@ -140,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyTransportConfig() {
         bleToggleItem.state = config.bleEnabled ? .on : .off
         relayToggleItem.state = config.relayEnabled ? .on : .off
+        pauseWhenLockedToggleItem.state = config.pauseWhenLocked ? .on : .off
 
         if config.bleEnabled {
             bleService?.start(deviceName: config.deviceName)
@@ -168,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleEncryptedEnvelope(_ envelope: Data, source: String) {
+        if config.pauseWhenLocked && isScreenLocked() { return }
         guard let keyData = config.e2eeKeyData else { return }
         guard let payload = try? EnvelopeCrypto.decrypt(envelope: envelope, keyData: keyData) else { return }
         guard deduplicator.shouldAccept(id: payload.id) else { return }
@@ -180,6 +189,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    private func isScreenLocked() -> Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else {
+            return false
+        }
+        return (dict["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true
+    }
+
     @objc private func toggleBle() {
         config.bleEnabled.toggle()
         config.save()
@@ -190,6 +206,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.relayEnabled.toggle()
         config.save()
         applyTransportConfig()
+    }
+
+    @objc private func togglePauseWhenLocked() {
+        config.pauseWhenLocked.toggle()
+        config.save()
+        pauseWhenLockedToggleItem.state = config.pauseWhenLocked ? .on : .off
     }
 
     @objc private func showPairingQRCode() {
@@ -302,11 +324,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let oldToken = config.relayToken
         let oldBle = config.bleEnabled
         let oldRelayEnabled = config.relayEnabled
+        let oldPauseWhenLocked = config.pauseWhenLocked
         config = AppConfig.generateDefault()
         config.relayURL = oldRelay
         config.relayToken = oldToken
         config.bleEnabled = oldBle
         config.relayEnabled = oldRelayEnabled
+        config.pauseWhenLocked = oldPauseWhenLocked
         config.save()
         applyTransportConfig()
     }

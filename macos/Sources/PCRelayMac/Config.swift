@@ -15,6 +15,50 @@ struct AppConfig: Codable, Sendable {
     var deviceName: String
     var bleEnabled: Bool
     var relayEnabled: Bool
+    var pauseWhenLocked: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case channelID
+        case e2eeKeyBase64URL
+        case relayURL
+        case relayToken
+        case deviceName
+        case bleEnabled
+        case relayEnabled
+        case pauseWhenLocked
+    }
+
+    init(
+        channelID: String,
+        e2eeKeyBase64URL: String,
+        relayURL: String,
+        relayToken: String,
+        deviceName: String,
+        bleEnabled: Bool,
+        relayEnabled: Bool,
+        pauseWhenLocked: Bool
+    ) {
+        self.channelID = channelID
+        self.e2eeKeyBase64URL = e2eeKeyBase64URL
+        self.relayURL = relayURL
+        self.relayToken = relayToken
+        self.deviceName = deviceName
+        self.bleEnabled = bleEnabled
+        self.relayEnabled = relayEnabled
+        self.pauseWhenLocked = pauseWhenLocked
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.channelID = try container.decode(String.self, forKey: .channelID)
+        self.e2eeKeyBase64URL = try container.decode(String.self, forKey: .e2eeKeyBase64URL)
+        self.relayURL = try container.decode(String.self, forKey: .relayURL)
+        self.relayToken = try container.decode(String.self, forKey: .relayToken)
+        self.deviceName = try container.decode(String.self, forKey: .deviceName)
+        self.bleEnabled = try container.decode(Bool.self, forKey: .bleEnabled)
+        self.relayEnabled = try container.decode(Bool.self, forKey: .relayEnabled)
+        self.pauseWhenLocked = try container.decodeIfPresent(Bool.self, forKey: .pauseWhenLocked) ?? true
+    }
 
     static func generateDefault() -> AppConfig {
         let hostName = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
@@ -25,7 +69,8 @@ struct AppConfig: Codable, Sendable {
             relayToken: "",
             deviceName: hostName.isEmpty ? "Mac" : hostName,
             bleEnabled: true,
-            relayEnabled: true
+            relayEnabled: true,
+            pauseWhenLocked: true
         )
     }
 

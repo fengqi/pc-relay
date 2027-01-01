@@ -11,6 +11,10 @@ pub const BLE_SERVICE_UUID: GUID = GUID::from_u128(0x7C5A0001_9E4B_4F3A_B2D1_8E6
 pub const BLE_WRITE_CHAR_UUID: GUID = GUID::from_u128(0x7C5A0002_9E4B_4F3A_B2D1_8E6F1A2B3C4D);
 pub const BLE_STATUS_CHAR_UUID: GUID = GUID::from_u128(0x7C5A0003_9E4B_4F3A_B2D1_8E6F1A2B3C4D);
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
@@ -21,6 +25,8 @@ pub struct AppConfig {
     pub device_name: String,
     pub ble_enabled: bool,
     pub relay_enabled: bool,
+    #[serde(default = "default_true")]
+    pub pause_when_locked: bool,
 }
 
 impl AppConfig {
@@ -43,6 +49,7 @@ impl AppConfig {
             device_name: host,
             ble_enabled: true,
             relay_enabled: true,
+            pause_when_locked: true,
         }
     }
 
