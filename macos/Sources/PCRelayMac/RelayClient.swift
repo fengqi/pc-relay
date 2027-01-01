@@ -50,6 +50,7 @@ final class RelayClient: @unchecked Sendable {
         lock.lock()
         task?.cancel()
         task = nil
+        activeConfig = nil
         lock.unlock()
         onStatusChange("已关闭")
     }

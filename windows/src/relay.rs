@@ -107,6 +107,7 @@ impl RelayClient {
 
     pub fn stop(&self) {
         self.stop_internal();
+        *self.last_config.lock().unwrap_or_else(|e| e.into_inner()) = None;
         (self.on_status)("已关闭".to_string());
     }
 
@@ -147,10 +148,10 @@ struct ParsedUrl {
 
 fn parse_base_url(raw: &str) -> Option<ParsedUrl> {
     let trimmed = raw.trim().trim_end_matches('/');
-    let (secure, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        (false, r)
+    let (secure, rest) = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://") {
+        (true, &trimmed[8..])
+    } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+        (false, &trimmed[7..])
     } else {
         return None;
     };

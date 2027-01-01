@@ -99,7 +99,12 @@ func handlePush(w http.ResponseWriter, r *http.Request, h *hub.Hub, logger *slog
 	r.Body = http.MaxBytesReader(w, r.Body, maxPushBodyBytes)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"ok": false, "error": "payload too large"})
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"ok": false, "error": "payload too large"})
+		} else {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "failed to read body"})
+		}
 		return
 	}
 
