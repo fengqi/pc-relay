@@ -53,6 +53,15 @@ impl AppConfig {
         }
     }
 
+    pub fn regenerate_credentials(&mut self) {
+        let mut channel_bytes = [0u8; 16];
+        let mut key_bytes = [0u8; 32];
+        let _ = fill_random(&mut channel_bytes);
+        let _ = fill_random(&mut key_bytes);
+        self.channel_id = hex_lower(&channel_bytes);
+        self.e2ee_key_base64_url = URL_SAFE_NO_PAD.encode(key_bytes);
+    }
+
     pub fn e2ee_key_bytes(&self) -> Option<[u8; 32]> {
         let decoded = decode_base64url(&self.e2ee_key_base64_url)?;
         if decoded.len() != 32 {
@@ -90,8 +99,8 @@ impl AppConfig {
 
         let mut channel = String::new();
         let mut key = String::new();
-        let mut relay: Option<String> = None;
-        let mut token: Option<String> = None;
+        let mut relay = String::new();
+        let mut token = String::new();
 
         for pair in query.split('&') {
             let Some((k, v)) = pair.split_once('=') else {
@@ -101,8 +110,8 @@ impl AppConfig {
             match k {
                 "channel" => channel = val.trim().to_string(),
                 "key" => key = val.trim().to_string(),
-                "relay" => relay = Some(val.trim().to_string()),
-                "token" => token = Some(val.trim().to_string()),
+                "relay" => relay = val.trim().to_string(),
+                "token" => token = val.trim().to_string(),
                 _ => {}
             }
         }
@@ -116,12 +125,8 @@ impl AppConfig {
 
         self.channel_id = channel;
         self.e2ee_key_base64_url = key;
-        if let Some(r) = relay {
-            self.relay_url = r;
-        }
-        if let Some(t) = token {
-            self.relay_token = t;
-        }
+        self.relay_url = relay;
+        self.relay_token = token;
         true
     }
 

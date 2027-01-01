@@ -120,8 +120,8 @@ class SettingsStore(context: Context) {
         val updated = current.copy(
             channelId = channel,
             e2eeKeyBase64Url = key,
-            relayUrl = uri.getQueryParameter("relay")?.trim() ?: current.relayUrl,
-            relayToken = uri.getQueryParameter("token")?.trim() ?: current.relayToken,
+            relayUrl = uri.getQueryParameter("relay")?.trim().orEmpty(),
+            relayToken = uri.getQueryParameter("token")?.trim().orEmpty(),
         )
         save(updated)
         return updated

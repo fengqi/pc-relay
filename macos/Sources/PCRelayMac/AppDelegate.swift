@@ -145,16 +145,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyTransportConfig() {
-        bleToggleItem.state = config.bleEnabled ? .on : .off
-        relayToggleItem.state = config.relayEnabled ? .on : .off
         pauseWhenLockedToggleItem.state = config.pauseWhenLocked ? .on : .off
+        syncBle()
+        syncRelay()
+    }
 
+    private func syncBle() {
+        bleToggleItem.state = config.bleEnabled ? .on : .off
         if config.bleEnabled {
             bleService?.start(deviceName: config.deviceName)
         } else {
             bleService?.stop()
         }
+    }
 
+    private func syncRelay() {
+        relayToggleItem.state = config.relayEnabled ? .on : .off
         if config.relayEnabled {
             relayClient?.start(config: config)
         } else {
@@ -199,13 +205,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleBle() {
         config.bleEnabled.toggle()
         config.save()
-        applyTransportConfig()
+        syncBle()
     }
 
     @objc private func toggleRelay() {
         config.relayEnabled.toggle()
         config.save()
-        applyTransportConfig()
+        syncRelay()
     }
 
     @objc private func togglePauseWhenLocked() {
@@ -274,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         if config.applyPairingURI(field.stringValue) {
             config.save()
-            applyTransportConfig()
+            syncRelay()
         } else {
             let err = NSAlert()
             err.messageText = "配对码格式无效"
@@ -308,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         config.relayURL = urlField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         config.relayToken = tokenField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         config.save()
-        applyTransportConfig()
+        syncRelay()
     }
 
     @objc private func regenerateCredentials() {
@@ -320,19 +326,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
-        let oldRelay = config.relayURL
-        let oldToken = config.relayToken
-        let oldBle = config.bleEnabled
-        let oldRelayEnabled = config.relayEnabled
-        let oldPauseWhenLocked = config.pauseWhenLocked
-        config = AppConfig.generateDefault()
-        config.relayURL = oldRelay
-        config.relayToken = oldToken
-        config.bleEnabled = oldBle
-        config.relayEnabled = oldRelayEnabled
-        config.pauseWhenLocked = oldPauseWhenLocked
+        config.regenerateCredentials()
         config.save()
-        applyTransportConfig()
+        syncRelay()
     }
 
     @objc private func sendTestNotification() {

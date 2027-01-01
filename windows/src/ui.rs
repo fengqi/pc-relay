@@ -1,5 +1,5 @@
 use qrcode::{Color, EcLevel, QrCode};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -89,6 +89,28 @@ struct AppState {
 
 thread_local! {
     static APP_STATE: RefCell<Option<Box<AppState>>> = const { RefCell::new(None) };
+    static MODAL_OPEN: Cell<bool> = const { Cell::new(false) };
+}
+
+struct ModalGuard;
+
+impl ModalGuard {
+    fn try_enter() -> Option<Self> {
+        MODAL_OPEN.with(|flag| {
+            if flag.get() {
+                None
+            } else {
+                flag.set(true);
+                Some(Self)
+            }
+        })
+    }
+}
+
+impl Drop for ModalGuard {
+    fn drop(&mut self) {
+        MODAL_OPEN.with(|flag| flag.set(false));
+    }
 }
 
 fn to_wide(s: &str) -> Vec<u16> {
@@ -199,10 +221,10 @@ pub fn run_tray_app() {
 
         let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         add_tray_icon(state.hwnd, state.tray_icon);
-        apply_transports(&state, &shared_key);
 
-        // Keep shared_key handle in a thread-local alongside state via config sync helper.
         SHARED_KEY.with(|cell| *cell.borrow_mut() = Some(shared_key));
+        sync_ble(&state);
+        sync_relay(&state);
         APP_STATE.with(|cell| *cell.borrow_mut() = Some(state));
 
         let mut msg = MSG::default();
@@ -262,27 +284,15 @@ fn handle_envelope(
     );
 }
 
-fn apply_transports(state: &AppState, shared_key: &Mutex<Option<[u8; 32]>>) {
-    *shared_key.lock().unwrap_or_else(|e| e.into_inner()) = state.config.e2ee_key_bytes();
+fn sync_ble(state: &AppState) {
     if state.config.ble_enabled {
         state.ble.start(state.config.device_name.clone());
     } else {
         state.ble.stop();
-    }
-    if state.config.relay_enabled {
-        state.relay.start(state.config.clone());
-    } else {
-        state.relay.stop();
     }
 }
 
-fn apply_transports_current(state: &AppState) {
-    sync_shared_key(state.config.e2ee_key_bytes());
-    if state.config.ble_enabled {
-        state.ble.start(state.config.device_name.clone());
-    } else {
-        state.ble.stop();
-    }
+fn sync_relay(state: &AppState) {
     if state.config.relay_enabled {
         state.relay.start(state.config.clone());
     } else {
@@ -380,7 +390,7 @@ unsafe extern "system" fn tray_wnd_proc(
 ) -> LRESULT {
     if msg == WM_TRAY_ICON {
         let event = (lparam.0 & 0xFFFF) as u32;
-        if event == WM_RBUTTONUP || event == WM_LBUTTONUP {
+        if (event == WM_RBUTTONUP || event == WM_LBUTTONUP) && !MODAL_OPEN.with(Cell::get) {
             show_context_menu(hwnd);
         }
         return LRESULT(0);
@@ -572,14 +582,14 @@ fn handle_menu_command(cmd: usize) {
             if let Some(state) = cell.borrow_mut().as_mut() {
                 state.config.ble_enabled = !state.config.ble_enabled;
                 state.config.save();
-                apply_transports_current(state);
+                sync_ble(state);
             }
         }),
         CMD_TOGGLE_RELAY => APP_STATE.with(|cell| {
             if let Some(state) = cell.borrow_mut().as_mut() {
                 state.config.relay_enabled = !state.config.relay_enabled;
                 state.config.save();
-                apply_transports_current(state);
+                sync_relay(state);
             }
         }),
         CMD_TOGGLE_PAUSE_LOCKED => APP_STATE.with(|cell| {
@@ -589,6 +599,7 @@ fn handle_menu_command(cmd: usize) {
             }
         }),
         CMD_SHOW_QR => {
+            let Some(_modal) = ModalGuard::try_enter() else { return };
             let info = APP_STATE.with(|cell| {
                 cell.borrow()
                     .as_ref()
@@ -613,6 +624,7 @@ fn handle_menu_command(cmd: usize) {
             }
         }),
         CMD_IMPORT_URI => {
+            let Some(_modal) = ModalGuard::try_enter() else { return };
             let info = APP_STATE.with(|cell| {
                 cell.borrow().as_ref().map(|s| (s.hwnd, s.hinstance))
             });
@@ -631,7 +643,8 @@ fn handle_menu_command(cmd: usize) {
                         && state.config.apply_pairing_uri(&input)
                     {
                         state.config.save();
-                        apply_transports_current(state);
+                        sync_shared_key(state.config.e2ee_key_bytes());
+                        sync_relay(state);
                         ok = true;
                     }
                 });
@@ -648,6 +661,7 @@ fn handle_menu_command(cmd: usize) {
             }
         }
         CMD_CONFIG_RELAY => {
+            let Some(_modal) = ModalGuard::try_enter() else { return };
             let info = APP_STATE.with(|cell| {
                 cell.borrow().as_ref().map(|s| {
                     (
@@ -667,12 +681,13 @@ fn handle_menu_command(cmd: usize) {
                         state.config.relay_url = new_url;
                         state.config.relay_token = new_token;
                         state.config.save();
-                        apply_transports_current(state);
+                        sync_relay(state);
                     }
                 });
             }
         }
         CMD_REGEN_KEY => {
+            let Some(_modal) = ModalGuard::try_enter() else { return };
             let hwnd = APP_STATE.with(|cell| cell.borrow().as_ref().map(|s| s.hwnd));
             if let Some(hwnd) = hwnd {
                 let res = unsafe {
@@ -686,19 +701,10 @@ fn handle_menu_command(cmd: usize) {
                 if res == IDYES {
                     APP_STATE.with(|cell| {
                         if let Some(state) = cell.borrow_mut().as_mut() {
-                            let old_relay = state.config.relay_url.clone();
-                            let old_token = state.config.relay_token.clone();
-                            let old_ble = state.config.ble_enabled;
-                            let old_relay_enabled = state.config.relay_enabled;
-                            let old_pause_locked = state.config.pause_when_locked;
-                            state.config = AppConfig::generate_default();
-                            state.config.relay_url = old_relay;
-                            state.config.relay_token = old_token;
-                            state.config.ble_enabled = old_ble;
-                            state.config.relay_enabled = old_relay_enabled;
-                            state.config.pause_when_locked = old_pause_locked;
+                            state.config.regenerate_credentials();
                             state.config.save();
-                            apply_transports_current(state);
+                            sync_shared_key(state.config.e2ee_key_bytes());
+                            sync_relay(state);
                         }
                     });
                 }
@@ -911,12 +917,24 @@ fn show_qr_dialog(parent: HWND, hinst: HINSTANCE, tray_icon: HICON, uri: &str) {
         let _ = UpdateWindow(dlg);
         let _ = InvalidateRect(Some(dlg), None, true);
 
+        let mut quit_code: Option<i32> = None;
         let mut msg = MSG::default();
-        while !(*data_ptr).done && GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while !(*data_ptr).done {
+            if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                quit_code = Some(msg.wParam.0 as i32);
+                break;
+            }
             if !IsDialogMessageW(dlg, &msg).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+        if !(*data_ptr).done {
+            // Destroy dialog before freeing `data_ptr` so `GWLP_USERDATA` never dangles.
+            let _ = DestroyWindow(dlg);
+        }
+        if let Some(code) = quit_code {
+            PostQuitMessage(code);
         }
 
         if !font.is_invalid() {
@@ -1015,7 +1033,10 @@ unsafe extern "system" fn qr_dlg_proc(
         }
         WM_DESTROY => {
             if !ptr.is_null() {
-                unsafe { (*ptr).done = true };
+                unsafe {
+                    (*ptr).done = true;
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                }
             }
             LRESULT(0)
         }
@@ -1233,12 +1254,23 @@ fn run_form_dialog(
         let _ = ShowWindow(dlg, SW_SHOW);
         let _ = UpdateWindow(dlg);
 
+        let mut quit_code: Option<i32> = None;
         let mut msg = MSG::default();
-        while !(*data_ptr).done && GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while !(*data_ptr).done {
+            if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                quit_code = Some(msg.wParam.0 as i32);
+                break;
+            }
             if !IsDialogMessageW(dlg, &msg).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+        if !(*data_ptr).done {
+            let _ = DestroyWindow(dlg);
+        }
+        if let Some(code) = quit_code {
+            PostQuitMessage(code);
         }
 
         if !font.is_invalid() {
@@ -1292,7 +1324,10 @@ unsafe extern "system" fn form_dlg_proc(
         }
         WM_DESTROY => {
             if !ptr.is_null() {
-                unsafe { (*ptr).done = true };
+                unsafe {
+                    (*ptr).done = true;
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                }
             }
             LRESULT(0)
         }

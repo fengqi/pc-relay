@@ -74,6 +74,11 @@ struct AppConfig: Codable, Sendable {
         )
     }
 
+    mutating func regenerateCredentials() {
+        channelID = randomHex(byteCount: 16)
+        e2eeKeyBase64URL = randomBytes(count: 32).base64URLEncodedString()
+    }
+
     var e2eeKeyData: Data? {
         Data(base64URLEncoded: e2eeKeyBase64URL)
     }
@@ -118,12 +123,8 @@ struct AppConfig: Codable, Sendable {
 
         self.channelID = channel
         self.e2eeKeyBase64URL = key
-        if let relay = map["relay"] {
-            self.relayURL = relay
-        }
-        if let token = map["token"] {
-            self.relayToken = token
-        }
+        self.relayURL = map["relay"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.relayToken = map["token"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return true
     }
 

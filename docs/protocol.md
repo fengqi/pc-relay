@@ -18,6 +18,8 @@ pcrelay://v1?channel=<channel_id>&key=<base64url_e2ee_key>&relay=<url_encoded_re
 - `relay`：Relay 服务基础地址，如 `https://relay.example.com` 或 `http://127.0.0.1:8080`（可选，仅用蓝牙时可为空）。
 - `token`：Relay 访问令牌（可选，对应服务端 `-auth-token` / `PC_RELAY_AUTH_TOKEN`）。
 
+导入配对 URI 时，以新 URI 为准完整覆盖本地的 `channel`、`key`、`relay` 与 `token`（未携带 `relay` 或 `token` 时对应清空）。
+
 ---
 
 ## 2. 通知明文 Payload (JSON, UTF-8)
