@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var app: PCRelayApp
     private lateinit var switchEnabled: MaterialSwitch
+    private lateinit var switchSkipWhenUnlocked: MaterialSwitch
     private lateinit var modeGroup: MaterialButtonToggleGroup
     private lateinit var textStatus: TextView
     private lateinit var textLastDelivery: TextView
@@ -99,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.requestApplyInsets(rootScroll)
 
         switchEnabled = findViewById(R.id.switchEnabled)
+        switchSkipWhenUnlocked = findViewById(R.id.switchSkipWhenUnlocked)
         modeGroup = findViewById(R.id.modeToggleGroup)
         textStatus = findViewById(R.id.textStatus)
         textLastDelivery = findViewById(R.id.textLastDelivery)
@@ -112,6 +114,13 @@ class MainActivity : AppCompatActivity() {
                 app.settingsStore.save(current.copy(enabled = isChecked))
                 app.dispatcher.syncRuntimeState()
                 refreshUi()
+            }
+        }
+
+        switchSkipWhenUnlocked.setOnCheckedChangeListener { _, isChecked ->
+            val current = app.settingsStore.load()
+            if (current.skipWhenScreenUnlocked != isChecked) {
+                app.settingsStore.save(current.copy(skipWhenScreenUnlocked = isChecked))
             }
         }
 
@@ -191,6 +200,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshUi() {
         val settings = app.settingsStore.load()
         switchEnabled.isChecked = settings.enabled
+        switchSkipWhenUnlocked.isChecked = settings.skipWhenScreenUnlocked
 
         val targetModeBtn = when (settings.transportMode) {
             TransportMode.AUTO -> R.id.btnModeAuto

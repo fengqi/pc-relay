@@ -1,7 +1,9 @@
 package me.fengqi.pcrelay
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.os.Build
+import android.os.PowerManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import java.util.UUID
@@ -39,6 +41,7 @@ class RelayNotificationListenerService : NotificationListenerService() {
         val app = application as PCRelayApp
         val settings = app.settingsStore.load()
         if (!settings.enabled) return
+        if (settings.skipWhenScreenUnlocked && isDeviceInUse()) return
         if (!settings.isPackageAllowed(pkg)) return
 
         val notification = sbn.notification ?: return
@@ -92,6 +95,16 @@ class RelayNotificationListenerService : NotificationListenerService() {
             device = Build.MODEL.orEmpty(),
         )
         app.dispatcher.dispatch(payload)
+    }
+
+    /**
+     * Returns true when the display is interactive and unlocked, indicating the user is actively using the phone.
+     */
+    private fun isDeviceInUse(): Boolean {
+        val powerManager = getSystemService(PowerManager::class.java) ?: return false
+        if (!powerManager.isInteractive) return false
+        val keyguardManager = getSystemService(KeyguardManager::class.java) ?: return false
+        return !keyguardManager.isKeyguardLocked
     }
 
     private fun resolveAppLabel(pkg: String): String {

@@ -40,6 +40,7 @@ data class AppSettings(
     val filterMode: FilterMode = FilterMode.BLACKLIST,
     val filteredPackages: Set<String> = emptySet(),
     val ignoreOngoing: Boolean = true,
+    val skipWhenScreenUnlocked: Boolean = true,
 ) {
     fun e2eeKeyBytes(): ByteArray? {
         if (e2eeKeyBase64Url.isBlank()) return null
@@ -80,6 +81,7 @@ class SettingsStore(context: Context) {
             filterMode = runCatching { FilterMode.valueOf(filterName) }.getOrDefault(FilterMode.BLACKLIST),
             filteredPackages = filtered,
             ignoreOngoing = prefs.getBoolean("ignore_ongoing", true),
+            skipWhenScreenUnlocked = prefs.getBoolean("skip_when_unlocked", true),
         )
     }
 
@@ -95,6 +97,7 @@ class SettingsStore(context: Context) {
             .putString("filter_mode", settings.filterMode.name)
             .putStringSet("filtered_packages", settings.filteredPackages)
             .putBoolean("ignore_ongoing", settings.ignoreOngoing)
+            .putBoolean("skip_when_unlocked", settings.skipWhenScreenUnlocked)
             .apply()
     }
 
